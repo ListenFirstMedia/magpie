@@ -48,3 +48,9 @@ config/.env.*
 # Stray root-level yml dumps from the Playwright MCP (bare filenames to CWD).
 /*.yml
 /*.yaml
+
+# ETL UI check: generated per build by bin/etl-ui-cases.py (never commit)
+cases/ETL-*.md
+batches/etl-ui.txt
+batches/etl-ui-plan.json
+etl_in/

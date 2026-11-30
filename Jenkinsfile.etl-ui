@@ -1,0 +1,111 @@
+// ETL UI check (step C of the ETL plan). Jenkins job: qa-etl-ui-verify (Pipeline, script path Jenkinsfile.etl-ui).
+// Reads verdicts.json from the after-ETL job, makes one read-only Magpie case per RED/CHECK post item,
+// runs them with the normal Magpie runner (same login, browser and rules), posts "[ETL] UI check" to Slack.
+// Needs the Copy Artifact plugin, and qa-after-etl-tests must allow this job to copy its artifacts
+// (qa-after-etl-tests > Configure > "Permission to Copy Artifact" > qa-etl-ui-verify).
+library identifier: 'xenv-jenkins-lib@master',
+  retriever: modernSCM([$class: 'GitSCMSource',
+            remote: 'https://github.com/drylogics/Xenv-jenkins-lib.git'])
+
+def MAGPIE_REPO   = 'git@github.com:ListenFirstMedia/magpie.git'
+def GIT_CRED      = '7056f520-1a30-4a75-a108-5ccbb1022604'
+def CLAUDE_CRED   = 'magpie-claude-oauth'
+def SLACK_TOKEN   = 'magpie-slack-auth'     // credential ID, not a secret
+def AFTER_JOB     = 'qa-after-etl-tests'
+
+properties([
+  buildDiscarder(logRotator(numToKeepStr: '15', daysToKeepStr: '14', artifactNumToKeepStr: '15', artifactDaysToKeepStr: '14')),
+  // after job starts 7:15 PM IST and takes about 20 min
+  pipelineTriggers([cron('TZ=Asia/Kolkata\n0 20 * * *')]),
+  parameters([
+    string(name: 'AFTER_BUILD', defaultValue: '', description: 'qa-after-etl-tests build number. Empty = last completed build.'),
+    string(name: 'MAX_ITEMS', defaultValue: '6', description: 'Max items to check in the UI (each is one Claude session).'),
+    string(name: 'BRANCH', defaultValue: 'feature/etl-ui-verify', description: 'magpie branch.'),
+    string(name: 'CASE_TIMEOUT', defaultValue: '900', description: 'Per-item hard cap (seconds).'),
+    choice(name: 'CLAUDE_MODEL', choices: ['claude-sonnet-5-5', 'opus', 'haiku'], description: 'Model for the UI checks.'),
+    string(name: 'SLACK_CHANNEL', defaultValue: 'magpie-regression', description: 'Slack channel (same as the [ETL] posts).'),
+  ]),
+])
+
+node('qasandbox') {
+  def slack = ''
+  def skip = ''
+  try {
+    stage('Checkout') {
+      deleteDir()
+      git branch: params.BRANCH, credentialsId: GIT_CRED, url: MAGPIE_REPO
+    }
+
+    stage('Get verdicts') {
+      def sel = params.AFTER_BUILD?.trim() ? specific(params.AFTER_BUILD.trim()) : lastCompleted()
+      copyArtifacts projectName: AFTER_JOB, selector: sel, filter: 'etl/reports/**/verdicts.json',
+                    target: 'etl_in', flatten: true, optional: true
+      if (!fileExists('etl_in/verdicts.json')) {
+        skip = "no verdicts.json in ${AFTER_JOB} (old build, or the after job failed before notify)"
+      } else {
+        def v = readJSON file: 'etl_in/verdicts.json'
+        def today = sh(script: 'TZ=Asia/Kolkata date +%F', returnStdout: true).trim()
+        if (!params.AFTER_BUILD?.trim() && v.date != today) {
+          skip = "last ${AFTER_JOB} build #${v.build} is from ${v.date}, not today: tonight's after job has not finished"
+        }
+      }
+    }
+
+    if (skip) {
+      slack = "[ETL] *UI check skipped*: ${skip}. Build <${env.BUILD_URL}|#${env.BUILD_NUMBER}>"
+      currentBuild.result = 'UNSTABLE'
+      return
+    }
+
+    stage('Make cases') {
+      def ids = sh(script: "python3 bin/etl-ui-cases.py etl_in/verdicts.json ${params.MAX_ITEMS}", returnStdout: true).trim()
+      echo "UI cases: ${ids ?: 'none'}"
+      if (!ids) {
+        slack = sh(script: 'python3 bin/etl-ui-summary.py .', returnStdout: true).trim()
+        return
+      }
+      buildName "${env.BUILD_NUMBER} - ETL UI ${ids.split(' ').size()} item(s)"
+    }
+
+    if (!slack) {
+      stage('Run UI checks') {
+        nvm(version: '20.18.0') {
+          withCredentials([string(credentialsId: CLAUDE_CRED, variable: 'CLAUDE_CODE_OAUTH_TOKEN')]) {
+            // SET is a file path, so ci-runner skips the Xray sync; RETRY_MAX=1 bounds the retry sweep
+            withEnv(["SET=batches/etl-ui.txt", "CASE_TIMEOUT=${params.CASE_TIMEOUT}", 'BATCH_SIZE=5',
+                     "CLAUDE_MODEL=${params.CLAUDE_MODEL}", 'CLAUDE_EFFORT=medium', 'SYNC_SET=0', 'RETRY_MAX=1']) {
+              sh 'bash bin/ci-runner.sh || true'   // a failed case must still reach the summary
+            }
+          }
+        }
+      }
+      stage('Summary') {
+        def runDir = sh(script: "ls -d results/* | grep -E '/[0-9]{4}-[0-9]{2}-[0-9]{2}\$' | sort | tail -1", returnStdout: true).trim()
+        slack = sh(script: "python3 bin/etl-ui-summary.py '${runDir}' '${env.BUILD_URL}'", returnStdout: true).trim()
+        echo slack
+      }
+    }
+    currentBuild.result = currentBuild.result ?: 'SUCCESS'
+  } catch (Exception e) {
+    currentBuild.result = 'FAILURE'
+    slack = "[ETL] *UI check failed to run*: ${e.message}. Build <${env.BUILD_URL}|#${env.BUILD_NUMBER}>"
+    throw e
+  } finally {
+    stage('Publish') {
+      archiveArtifacts allowEmptyArchive: true,
+        artifacts: 'results/**/ETL-*.md, results/**/*.png, results/**/summary.json, cases/ETL-*.md, batches/etl-ui*, etl_in/verdicts.json'
+    }
+    stage('Notify') {
+      if (slack) {
+        slackSend channel: params.SLACK_CHANNEL, tokenCredentialId: SLACK_TOKEN, message: slack
+      }
+    }
+    stage('Cleanup') {
+      sh '''
+        SLUG="$(printf %s "$WORKSPACE" | tr -c '[:alnum:]' '-')"
+        [ -n "$SLUG" ] && rm -rf "$HOME/.claude/projects/$SLUG" || true
+      '''
+      deleteDir()
+    }
+  }
+}
