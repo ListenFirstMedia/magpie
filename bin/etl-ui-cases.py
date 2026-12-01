@@ -98,7 +98,7 @@ def case_md(cid, build, n_item, item, today):
 2. Pick brand "{ui.get('brand')}" from the brand typeahead Results (Rule 1). Verify the URL shows brand_id={ui.get('brand_id')}.
 3. Set the absolute date range {start.isoformat()} to {end.isoformat()} (skill brand-content-native-post-check step 2).
 4. Enable the {ui.get('channel')} channel only (`.channel-ghost.{ui.get('channel_key')}`) and click Apply.
-5. Find the post whose link contains `{post}` (switch to Table View if the grid is long; skill brand-content-table-view).
+5. Find the post whose link contains `{post}` (switch to Table View if the grid is long; skill brand-content-table-view). If it is not listed, switch the View toggle (Authorized data / Public data) and search again; call it "not listed" only when it is missing in both.
 6. Read {metric} for that post as shown in the UI (the LFM UI value). Screenshot the card or row.
 {native_step}
 
