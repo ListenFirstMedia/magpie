@@ -63,6 +63,9 @@ def native_ok(ui):
     return any(a in key for a in allowed) and not any(x in key for x in ('paid', 'unclassified', 'impressions', 'reach'))
 
 
+AUTH_RE = re.compile(r'post_insight|authorized|paid|impressions|reach|saves|watch_time|plays', re.I)
+
+
 def case_md(cid, build, n_item, item, today):
     ui = item['ui']
     start, end = window(ui, today)
@@ -73,6 +76,8 @@ def case_md(cid, build, n_item, item, today):
     link = ui.get('link') or ''
     cases = ', '.join(ui.get('cases') or [])
     native = native_ok(ui)
+    view_step = ('\n   This metric comes from authorized (insights) data: set the View toggle to **Authorized data** before searching.'
+                 if AUTH_RE.search(ui.get('metric_key') or '') or (ui.get('cases') or [''])[0] in ('39403', '39405', '39406') else '')
     native_step = (
         f"7. Open the native post: click the post image (skill brand-content-native-post-check step 5); "
         f"if that fails open {link or 'the Type link href'} directly. Logged out, read {metric}."
@@ -97,9 +102,9 @@ def case_md(cid, build, n_item, item, today):
 1. Hover Brand in the top nav and click Content.
 2. Pick brand "{ui.get('brand')}" from the brand typeahead Results (Rule 1). Verify the URL shows brand_id={ui.get('brand_id')}.
 3. Set the absolute date range {start.isoformat()} to {end.isoformat()} (skill brand-content-native-post-check step 2).
-4. Enable the {ui.get('channel')} channel only (`.channel-ghost.{ui.get('channel_key')}`) and click Apply.
+4. Enable the {ui.get('channel')} channel only (`.channel-ghost.{ui.get('channel_key')}`) and click Apply.{view_step}
 5. Find the post whose link contains `{post}` (switch to Table View if the grid is long; skill brand-content-table-view). If it is not listed, switch the View toggle (Authorized data / Public data) and search again; call it "not listed" only when it is missing in both.
-6. Read {metric} for that post as shown in the UI (the LFM UI value). Screenshot the card or row.
+6. Read {metric} for that post as shown in the UI (the LFM UI value), in Table View if the card does not show it. If it shows \"–\" or blank, switch the View toggle (Authorized data / Public data), read it again, and record which view gave the number. Screenshot the row.
 {native_step}
 
 ## Assertions
