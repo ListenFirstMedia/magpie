@@ -15,7 +15,7 @@ from datetime import date, timedelta
 PUBLIC = {  # metrics a logged-out visitor can see on the platform (others: compare UI only)
     'facebook': ('reactions', 'comments', 'reshares', 'shares'),
     'instagram': ('likes', 'reactions', 'comments'),
-    'tiktok': ('views', 'video_views', 'likes', 'reactions', 'comments', 'shares', 'reshares', 'bookmarks', 'saves'),
+    'tiktok': ('likes', 'reactions', 'comments', 'shares', 'reshares', 'bookmarks', 'saves'),  # views: scraped and rounded, not shown on tiktok.com
     'youtube': ('views', 'video_views', 'likes', 'reactions', 'comments'),
     'linkedin': ('reactions', 'comments'),
     'twitter': (),  # x.com gives logged-out automation a 403 (skill brand-content-native-post-check)
