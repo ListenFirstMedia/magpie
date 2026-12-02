@@ -50,13 +50,18 @@ def main():
     order = {c: i for i, c in enumerate(CALLS)}
     rows.sort(key=lambda r: order[r[1:r.index(']')]])
     skipped = plan['checkable'] - len(plan['cases'])
+    unread = plan.get('skipped_unreadable', [])
     out = f"[ETL] *UI check of after-ETL build #{plan['build']}* · {day}\n"
     if not plan['cases']:
-        out += 'Nothing to check in the UI (no RED or CHECK post items).\n'
+        out += 'Nothing to check in the UI (no RED or CHECK post items worth a browser check).\n'
+        if unread:
+            out += f"Not UI-checked ({len(unread)}): growth where the platform number cannot be read.\n"
     else:
         out += f"Checked {len(plan['cases'])} item(s)" + (f", {skipped} not checked (cap)" if skipped > 0 else '') + '\n'
         out += '  ·  '.join(f'{c} {count[c]}' for c in CALLS) + '\n\n'
         out += '\n'.join(f'{i}. {r}' for i, r in enumerate(rows, 1)) + '\n'
+        if unread:
+            out += f"\nNot UI-checked ({len(unread)}): growth where the platform number cannot be read, so the UI check could only say Needs human.\n"
         out += '\n_Bug = UI and platform confirm the ETL problem. Not an issue = platform agrees with the new number. Needs human = could not decide (often X blocks logged-out reads)._'
     print(out)
 

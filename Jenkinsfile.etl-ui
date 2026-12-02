@@ -16,10 +16,11 @@ def AFTER_JOB     = 'qa-after-etl-tests'
 properties([
   buildDiscarder(logRotator(numToKeepStr: '15', daysToKeepStr: '14', artifactNumToKeepStr: '15', artifactDaysToKeepStr: '14')),
   // after job starts 7:15 PM IST and takes about 20 min
-  pipelineTriggers([cron('TZ=Asia/Kolkata\n0 20 * * *')]),
+  // No clock: qa-after-etl-tests starts this job when it finishes (post-build action), so a late after job is never missed.
+  pipelineTriggers([]),
   parameters([
     string(name: 'AFTER_BUILD', defaultValue: '', description: 'qa-after-etl-tests build number. Empty = last completed build.'),
-    string(name: 'MAX_ITEMS', defaultValue: '6', description: 'Max items to check in the UI (each is one Claude session).'),
+    string(name: 'MAX_ITEMS', defaultValue: '3', description: 'Max items to check in the UI (each is one Claude session, about $1.50-2).'),
     string(name: 'BRANCH', defaultValue: 'feature/etl-ui-verify', description: 'magpie branch.'),
     string(name: 'CASE_TIMEOUT', defaultValue: '900', description: 'Per-item hard cap (seconds).'),
     choice(name: 'CLAUDE_MODEL', choices: ['claude-sonnet-5-5', 'opus', 'haiku'], description: 'Model for the UI checks.'),
@@ -37,7 +38,12 @@ node('qasandbox') {
     }
 
     stage('Get verdicts') {
-      def sel = params.AFTER_BUILD?.trim() ? specific(params.AFTER_BUILD.trim()) : lastCompleted()
+      // Which after build: the parameter, else the build that started this job, else the last completed one
+      def up = currentBuild.getBuildCauses('hudson.model.Cause$UpstreamCause')
+      def upBuild = up ? "${up[0].upstreamBuild}" : ''
+      def pick = params.AFTER_BUILD?.trim() ?: upBuild
+      def sel = pick ? specific(pick) : lastCompleted()
+      echo "After build: ${pick ?: 'last completed'}"
       copyArtifacts projectName: AFTER_JOB, selector: sel, filter: 'etl/reports/**/verdicts.json',
                     target: 'etl_in', flatten: true, optional: true
       if (!fileExists('etl_in/verdicts.json')) {
@@ -45,7 +51,7 @@ node('qasandbox') {
       } else {
         def v = readJSON file: 'etl_in/verdicts.json'
         def today = sh(script: 'TZ=Asia/Kolkata date +%F', returnStdout: true).trim()
-        if (!params.AFTER_BUILD?.trim() && v.date != today) {
+        if (!pick && v.date != today) {
           skip = "last ${AFTER_JOB} build #${v.build} is from ${v.date}, not today: tonight's after job has not finished"
         }
       }
