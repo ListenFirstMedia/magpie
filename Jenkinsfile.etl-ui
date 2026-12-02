@@ -15,9 +15,10 @@ def AFTER_JOB     = 'qa-after-etl-tests'
 
 properties([
   buildDiscarder(logRotator(numToKeepStr: '15', daysToKeepStr: '14', artifactNumToKeepStr: '15', artifactDaysToKeepStr: '14')),
-  // after job starts 7:15 PM IST and takes about 20 min
-  // No clock: qa-after-etl-tests starts this job when it finishes (post-build action), so a late after job is never missed.
-  pipelineTriggers([]),
+  // after job starts 7:15 PM IST and takes about 20-30 min. This job starts 8:30 PM IST.
+  // If tonight's after build is not done yet, it waits 10 min and checks again, up to 10:30 PM IST,
+  // then posts "UI check skipped" (ETL3 changes the data at about 11:30 PM). No change to the after job needed.
+  pipelineTriggers([cron('TZ=Asia/Kolkata\n30 20 * * *')]),
   parameters([
     string(name: 'AFTER_BUILD', defaultValue: '', description: 'qa-after-etl-tests build number. Empty = last completed build.'),
     string(name: 'MAX_ITEMS', defaultValue: '3', description: 'Max items to check in the UI (each is one Claude session, about $1.50-2).'),
@@ -43,17 +44,26 @@ node('qasandbox') {
       def upBuild = up ? "${up[0].upstreamBuild}" : ''
       def pick = params.AFTER_BUILD?.trim() ?: upBuild
       def sel = pick ? specific(pick) : lastCompleted()
+      def today = sh(script: 'TZ=Asia/Kolkata date +%F', returnStdout: true).trim()
       echo "After build: ${pick ?: 'last completed'}"
-      copyArtifacts projectName: AFTER_JOB, selector: sel, filter: 'etl/reports/**/verdicts.json',
-                    target: 'etl_in', flatten: true, optional: true
-      if (!fileExists('etl_in/verdicts.json')) {
-        skip = "no verdicts.json in ${AFTER_JOB} (old build, or the after job failed before notify)"
-      } else {
-        def v = readJSON file: 'etl_in/verdicts.json'
-        def today = sh(script: 'TZ=Asia/Kolkata date +%F', returnStdout: true).trim()
-        if (!pick && v.date != today) {
-          skip = "last ${AFTER_JOB} build #${v.build} is from ${v.date}, not today: tonight's after job has not finished"
+      while (true) {
+        sh 'rm -rf etl_in'
+        copyArtifacts projectName: AFTER_JOB, selector: sel, filter: 'etl/reports/**/verdicts.json',
+                      target: 'etl_in', flatten: true, optional: true
+        if (!fileExists('etl_in/verdicts.json')) {
+          skip = "no verdicts.json in ${AFTER_JOB} (old build, or the after job failed before notify)"
+          break
         }
+        def v = readJSON file: 'etl_in/verdicts.json'
+        if (pick || v.date == today) { break }
+        // Tonight's after build is not finished yet: wait, up to 10:30 PM IST
+        def now = sh(script: 'TZ=Asia/Kolkata date +%H%M', returnStdout: true).trim() as int
+        if (now >= 2230) {
+          skip = "last ${AFTER_JOB} build #${v.build} is from ${v.date}: tonight's after job had not finished by 10:30 PM IST"
+          break
+        }
+        echo "Tonight's ${AFTER_JOB} not finished yet (last: #${v.build}, ${v.date}). Waiting 10 min."
+        sleep(time: 10, unit: 'MINUTES')
       }
     }
 
