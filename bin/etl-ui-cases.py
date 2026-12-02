@@ -63,6 +63,22 @@ def native_ok(ui):
     return any(a in key for a in allowed) and not any(x in key for x in ('paid', 'unclassified', 'impressions', 'reach'))
 
 
+# ETL case -> data set to pick in Brand Content (exact names from the Data Set dropdown, 2 Dec)
+DATASETS = {
+    '30900': 'Facebook Only: Reactions',
+    '30901': 'Facebook Only: Completed Video Views',
+    '30904': 'Facebook Engagements Beta',
+    '39403': 'Instagram Only: Insights',
+    '39405': 'Instagram Only: Action Types',
+    '39406': 'Instagram Engagements Beta',
+    '34370': 'Reels',
+}
+
+
+def dataset(ui):
+    return next((DATASETS[c] for c in (ui.get('cases') or []) if c in DATASETS), None)
+
+
 AUTH_RE = re.compile(r'post_insight|authorized|paid|impressions|reach|saves|watch_time|plays', re.I)
 
 
@@ -78,6 +94,9 @@ def case_md(cid, build, n_item, item, today):
     native = native_ok(ui)
     view_step = ('\n   This metric comes from authorized (insights) data: set the View toggle to **Authorized data** before searching.'
                  if AUTH_RE.search(ui.get('metric_key') or '') or (ui.get('cases') or [''])[0] in ('39403', '39405', '39406') else '')
+    ds = dataset(ui)
+    ds_step = (f'\n   Pick the data set "{ds}" in the "Data Set" dropdown under the tabs (this metric is only in that data set) and Apply again.'
+               if ds else '')
     native_step = (
         f"7. Open the native post: click the post image (skill brand-content-native-post-check step 5); "
         f"if that fails open {link or 'the Type link href'} directly. Logged out, read {metric}."
@@ -89,6 +108,7 @@ def case_md(cid, build, n_item, item, today):
 
 - **Source:** after-ETL build #{build} (Jenkins job qa-after-etl-tests), ETL cases {cases}
 - **Type:** Data Test, READ-ONLY (docs/PROMPT.md DATA TEST SETS rules apply: never create, save or edit anything)
+- **Data set:** {ds or 'default'}
 - **ETL finding:** {plain(item.get('title'))}
 - **ETL note:** {plain(item.get('detail'))}
 - **Item:** {n_item} of build {build}, verdict before UI check: {item.get('verdict')}, nights seen: {item.get('nights')}
@@ -102,7 +122,7 @@ def case_md(cid, build, n_item, item, today):
 1. Hover Brand in the top nav and click Content.
 2. Pick brand "{ui.get('brand')}" from the brand typeahead Results (Rule 1). Verify the URL shows brand_id={ui.get('brand_id')}.
 3. Set the absolute date range {start.isoformat()} to {end.isoformat()} (skill brand-content-native-post-check step 2).
-4. Enable the {ui.get('channel')} channel only (`.channel-ghost.{ui.get('channel_key')}`) and click Apply.{view_step}
+4. Enable the {ui.get('channel')} channel only (`.channel-ghost.{ui.get('channel_key')}`) and click Apply.{ds_step}{view_step}
 5. Find the post whose link contains `{post}` (switch to Table View if the grid is long; skill brand-content-table-view). If it is not listed, switch the View toggle (Authorized data / Public data) and search again; call it "not listed" only when it is missing in both.
 6. Read {metric} for that post as shown in the UI (the LFM UI value), in Table View if the card does not show it. If it shows \"–\" or blank, switch the View toggle (Authorized data / Public data), read it again, and record which view gave the number. Screenshot the row.
 {native_step}
