@@ -37,7 +37,9 @@ RULES = {
     'post_gone': """The post was in the before-ETL data and is missing after ETL.
 - Post not found in Brand Content AND the post is still live on the platform: `Bug` (ETL lost the post). Verdict FAIL.
 - Post deleted or unavailable on the platform: `Not an issue`. Verdict PASS.
-- Post IS listed in Brand Content: `Possible bug` (only the API lost it). Verdict FAIL.
+- Post IS listed in Brand Content: note the total post count for the date range (the "Posts (N)" heading) and the post's position.
+  - If the total is over 200: `Not an issue`. The ETL test reads one API page of 200 posts, so a listed post past that page only moved down the list (page edge). Verdict PASS. Note: "page edge: rank <position> of <total>, API page holds 200".
+  - If the total is 200 or less: `Possible bug` (only the API lost it). Verdict FAIL.
 - Cannot tell (platform blocked): `Needs human`. Verdict BLOCKED.""",
 }
 RULES['native_growth'] = RULES['increase']
