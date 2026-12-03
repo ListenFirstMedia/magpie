@@ -15,7 +15,7 @@ from datetime import date, timedelta
 PUBLIC = {  # metrics a logged-out visitor can see on the platform (others: compare UI only)
     'facebook': ('reactions', 'comments', 'reshares', 'shares'),
     'instagram': ('likes', 'reactions', 'comments'),
-    'tiktok': ('likes', 'reactions', 'comments', 'shares', 'reshares', 'bookmarks', 'saves'),  # views: scraped and rounded, not shown on tiktok.com
+    'tiktok': ('likes', 'reactions', 'comments', 'shares', 'reshares', 'bookmarks', 'saves', 'responses', 'engagement'),  # views: scraped and rounded, not shown on tiktok.com; engagements = likes + comments + shares
     'youtube': ('views', 'video_views', 'likes', 'reactions', 'comments'),
     'linkedin': ('reactions', 'comments'),
     'twitter': (),  # x.com gives logged-out automation a 403 (skill brand-content-native-post-check)
@@ -99,9 +99,13 @@ def case_md(cid, build, n_item, item, today):
     ds = dataset(ui)
     ds_step = (f'\n   Pick the data set "{ds}" in the "Data Set" dropdown under the tabs (this metric is only in that data set) and Apply again.'
                if ds else '')
+    key = (ui.get('metric_key') or '').lower()
+    sum_note = (" TikTok does not show engagements as one number: read likes, comments and shares under the video and add them up; "
+                "that sum is the platform value (write the three numbers in the note)."
+                if ui.get('channel_key') == 'tiktok' and ('responses' in key or 'engagement' in key) else '')
     native_step = (
         f"7. Open the native post: click the post image (skill brand-content-native-post-check step 5); "
-        f"if that fails open {link or 'the Type link href'} directly. Logged out, read {metric}."
+        f"if that fails open {link or 'the Type link href'} directly. Logged out, read {metric}.{sum_note}"
         if native else
         "7. Do NOT open the platform: this metric is not public there (or the platform blocks automation). "
         "Decide from the UI value alone; if that is not enough, the call is `Needs human`."
