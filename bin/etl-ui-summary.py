@@ -27,11 +27,27 @@ def read_report(path):
     return call, vals
 
 
+ICON = {'Bug': ':red_circle:', 'Possible bug': ':large_orange_circle:', 'Not an issue': ':white_check_mark:',
+        'Needs human': ':bust_in_silhouette:'}
+
+
+def num(v):
+    """6804 -> 6,804; anything that is not a plain number is kept as it is."""
+    t = v.strip()
+    try:
+        f = float(t.replace(',', ''))
+    except ValueError:
+        return t
+    return f'{f:,.0f}' if abs(f) >= 10 or f == int(f) else f'{f:g}'
+
+
 def pretty(vals):
-    parts = dict(p.split(':', 1) for p in vals.split(';') if ':' in p)
+    parts = {k.strip().lower(): v for k, v in (p.split(':', 1) for p in vals.split(';') if ':' in p)}
     if not parts:
-        return vals
-    return f"UI {parts.get('ui', '?').strip()} · platform {parts.get('platform', '?').strip()} · {parts.get('note', '').strip()}"
+        return vals, ''
+    ui = num(parts.get('ui', '?'))
+    plat = num(parts.get('platform', '?'))
+    return f"UI shows *{ui}* · platform *{plat}*", parts.get('note', '').strip()
 
 
 def main():
@@ -44,25 +60,35 @@ def main():
         call, vals = read_report(os.path.join(run_dir, f"{c['id']}-report.md"))
         count[call] += 1
         ui = c['ui']
-        link = f"<{base}artifact/{run_dir}/{c['id']}-report.md|report>" if base else f"{c['id']}-report.md"
+        link = f"<{base}artifact/{run_dir}/{c['id']}-report.md|full report>" if base else f"{c['id']}-report.md"
         title = re.sub(r'^\[[^\]]*\]\s*', '', c.get('title') or '')
-        rows.append(f"[{call}] {title}\n      Account {ui.get('account')} ({ui.get('account_id')}) · {pretty(vals)} · {link}")
-    order = {c: i for i, c in enumerate(CALLS)}
-    rows.sort(key=lambda r: order[r[1:r.index(']')]])
-    skipped = plan['checkable'] - len(plan['cases'])
+        seen, note = pretty(vals)
+        post = f" · <{ui['link']}|open post>" if ui.get('link') else ''
+        text = (f"{ICON[call]} *[{call}]* {title}\n"
+                f"      account {ui.get('account')} ({ui.get('account_id')}) · brand {ui.get('brand')} ({ui.get('brand_id')}) · {seen}{post}\n")
+        if note:
+            text += f"      _{note}_\n"
+        text += f"      {link}"
+        rows.append((CALLS.index(call), text))
+    rows.sort(key=lambda r: r[0])
     unread = plan.get('skipped_unreadable', [])
-    out = f"[ETL] *UI check of after-ETL build #{plan['build']}* · {day}\n"
+    no_post = plan.get('skipped_no_post', [])
+    capped = plan['checkable'] - len(plan['cases'])
+    out = f":desktop_computer: [ETL] *UI check of after-ETL build #{plan['build']}* · {day}\n"
+    total = len(plan['cases']) + capped + len(unread) + len(no_post)
+    out += (f"Sent {total} RED/CHECK item(s): *{len(plan['cases'])} checked in the browser*"
+            + (f" · {capped} over tonight's limit of {plan.get('limit', len(plan['cases']))}" if capped > 0 else '')
+            + (f" · {len(unread)} skipped (platform number cannot be read)" if unread else '')
+            + (f" · {len(no_post)} skipped (Brand Insights day check, no post to open)" if no_post else '') + '\n')
     if not plan['cases']:
-        out += 'Nothing to check in the UI (no RED or CHECK post items worth a browser check).\n'
-        if unread:
-            out += f"Not UI-checked ({len(unread)}): growth where the platform number cannot be read.\n"
+        out += 'Nothing was worth a browser check tonight.\n'
     else:
-        out += f"Checked {len(plan['cases'])} item(s)" + (f", {skipped} not checked (cap)" if skipped > 0 else '') + '\n'
-        out += '  ·  '.join(f'{c} {count[c]}' for c in CALLS) + '\n\n'
-        out += '\n'.join(f'{i}. {r}' for i, r in enumerate(rows, 1)) + '\n'
-        if unread:
-            out += f"\nNot UI-checked ({len(unread)}): growth where the platform number cannot be read, so the UI check could only say Needs human.\n"
-        out += '\n_Bug = UI and platform confirm the ETL problem. Not an issue = platform agrees with the new number. Needs human = could not decide (often X blocks logged-out reads)._'
+        out += '  ·  '.join(f'{ICON[c]} {c} {count[c]}' for c in CALLS) + '\n\n'
+        out += '\n'.join(f'{i}. {r[1]}' for i, r in enumerate(rows, 1)) + '\n'
+    if unread or no_post:
+        out += '\n_Not checked in the browser: see the RED/CHECK items in the after-ETL post above._\n'
+    out += ('\n_Bug = UI and platform confirm the ETL problem · Not an issue = platform agrees with the new number · '
+            'Needs human = could not decide (often X blocks logged-out reads, or the case forbids opening the platform)._')
     print(out)
 
 
