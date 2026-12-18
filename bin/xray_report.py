@@ -29,9 +29,22 @@ def failure_comment(report_path):
         md = open(report_path, encoding="utf-8", errors="replace").read()
     except OSError:
         return ""
-    keep = [l.strip() for l in md.splitlines()
-            if re.search(r"\bverdict\b", l, re.I)
-            or (l.strip().startswith("|") and re.search(r"\|\s*\**(FAIL|BLOCKED)\b", l))]
+    lines = [l.strip() for l in md.splitlines()]
+    # first line that states the verdict (e.g. "**Verdict: FAIL** ..." or "## Verdict: FAILED ...")
+    i = next((n for n, l in enumerate(lines) if re.match(r"^[#*\s]*verdict\b", l, re.I)), None)
+    keep = []
+    if i is not None:
+        verdict = lines[i].lstrip("#* ")
+        keep.append(verdict)
+        if lines[i].startswith("#"):   # verdict is a heading: add the first line of text under it
+            keep += [l for l in lines[i + 1:] if l and not l.startswith(("#", "|")) and not l.endswith(":")][:1]
+        bugs = list(dict.fromkeys(re.findall(r"\b(?:LFMP|APPS|DATA|LFAI)-\d+\b", md)))[:5]
+        if "bug" in verdict.lower() and bugs and not any(b in "\n".join(keep) for b in bugs):
+            keep.append("Linked bugs: " + ", ".join(bugs))
+    # FAIL/BLOCKED rows of the Assertions table (the whole report if it has no such section)
+    m = re.search(r"^##\s*Assertions.*?(?=^##\s|\Z)", md, re.I | re.M | re.S)
+    rows = (m.group(0) if m else md).splitlines()
+    keep += [l.strip() for l in rows if l.strip().startswith("|") and re.search(r"\|\s*\**(FAIL|BLOCKED)\b", l)]
     return "\n".join(keep).replace("*", "")[:2000]
 
 def post(url, data, headers):
