@@ -41,6 +41,15 @@ def num(v):
     return f'{f:,.0f}' if abs(f) >= 10 or f == int(f) else f'{f:g}'
 
 
+def pretty_stopped(vals):
+    """Posts stopped native check: ui = newest LF post date, platform = newest native post date."""
+    parts = {k.strip().lower(): v for k, v in (p.split(':', 1) for p in vals.split(';') if ':' in p)}
+    if not parts:
+        return vals, ''
+    return (f"LF last post *{parts.get('ui', '?').strip()}* · native newest *{parts.get('platform', '?').strip()}*",
+            parts.get('note', '').strip())
+
+
 def pretty(vals):
     parts = {k.strip().lower(): v for k, v in (p.split(':', 1) for p in vals.split(';') if ':' in p)}
     if not parts:
@@ -62,8 +71,10 @@ def main():
         ui = c['ui']
         link = f"<{base}artifact/{run_dir}/{c['id']}-report.md|full report>" if base else f"{c['id']}-report.md"
         title = re.sub(r'^\[[^\]]*\]\s*', '', c.get('title') or '')
-        seen, note = pretty(vals)
-        post = f" · <{ui['link']}|open post>" if ui.get('link') else ''
+        stopped = ui.get('check') == 'posts_stopped'
+        seen, note = pretty_stopped(vals) if stopped else pretty(vals)
+        post = (f" · <{ui['profile']}|open profile>" if stopped and ui.get('profile')
+                else f" · <{ui['link']}|open post>" if ui.get('link') else '')
         text = (f"{ICON[call]} *[{call}]* {title}\n"
                 f"      account {ui.get('account')} ({ui.get('account_id')}) · brand {ui.get('brand')} ({ui.get('brand_id')}) · {seen}{post}\n")
         if note:
@@ -73,13 +84,20 @@ def main():
     rows.sort(key=lambda r: r[0])
     unread = plan.get('skipped_unreadable', [])
     no_post = plan.get('skipped_no_post', [])
-    capped = plan['checkable'] - len(plan['cases'])
+    n_stop = sum(1 for c in plan['cases'] if c['ui'].get('check') == 'posts_stopped')
+    n_red = len(plan['cases']) - n_stop
+    capped = plan['checkable'] - n_red
     out = f":desktop_computer: [ETL] *UI check of after-ETL build #{plan['build']}* · {day}\n"
-    total = len(plan['cases']) + capped + len(unread) + len(no_post)
-    out += (f"Sent {total} RED/CHECK item(s): *{len(plan['cases'])} checked in the browser*"
+    total = n_red + capped + len(unread) + len(no_post)
+    out += (f"Sent {total} RED/CHECK item(s): *{n_red} checked in the browser*"
             + (f" · {capped} over tonight's limit of {plan.get('limit', len(plan['cases']))}" if capped > 0 else '')
             + (f" · {len(unread)} skipped (platform number cannot be read)" if unread else '')
             + (f" · {len(no_post)} skipped (Brand Insights day check, no post to open)" if no_post else '') + '\n')
+    s_total = plan.get('stopped_total', 0)
+    if s_total or plan.get('stopped_note'):
+        out += (f"Posts stopped (collection check, Instagram/Facebook/TikTok/Threads): *{n_stop} checked on the native profile*"
+                + (f" · {s_total - n_stop} over tonight's limit of {plan.get('stopped_limit')}" if s_total > n_stop else '')
+                + (f" · _{plan['stopped_note']}_" if plan.get('stopped_note') else '') + '\n')
     if not plan['cases']:
         out += 'Nothing was worth a browser check tonight.\n'
     else:
@@ -89,6 +107,9 @@ def main():
         out += '\n_Not checked in the browser: see the RED/CHECK items in the after-ETL post above._\n'
     out += ('\n_Bug = UI and platform confirm the ETL problem · Not an issue = platform agrees with the new number · '
             'Needs human = could not decide (often X blocks logged-out reads, or the case forbids opening the platform)._')
+    if n_stop:
+        out += ('\n_Posts stopped: Bug = the platform has posts on or before the data date that LF lacks · '
+                'Not an issue = brand quiet, or late data (newer posts are after the data date)._')
     print(out)
 
 

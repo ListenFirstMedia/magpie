@@ -3,6 +3,9 @@
 
 Usage: python3 bin/etl-ui-cases.py <verdicts.json> [max_items]
 Writes cases/ETL-<build>-<n>.md and batches/etl-ui.txt, prints the case IDs.
+Also reads collection_check.json next to verdicts.json (or COLLECTION_JSON) and adds up to STOPPED_LIMIT
+(default 4) "Posts stopped" items on Instagram, Facebook, TikTok and Threads, busiest brand first: the browser
+compares the newest native post with LF's last post, so the item arrives as bug, late data or brand quiet.
 Only RED/CHECK items with a `ui` block are used (feed alerts have none: they are a CS task).
 Every case is READ-ONLY and names the account (name + id) and brand (name + id) to use.
 """
@@ -10,7 +13,7 @@ import json
 import re
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 PUBLIC = {  # metrics a logged-out visitor can see on the platform (others: compare UI only)
     'facebook': ('reactions', 'comments', 'reshares', 'shares'),
@@ -159,6 +162,113 @@ None. Generated ETL UI check, not a Jira case.
 """
 
 
+# Posts stopped (collection check): channels with no free public feed. YouTube and Pinterest are answered in
+# the collection check itself (bin/native_check.rb); X blocks logged-out reads, so it stays manual.
+STOPPED_CHANNELS = ('instagram', 'facebook', 'tiktok', 'threads')
+CHANNEL_NAME = {'instagram': 'Instagram', 'facebook': 'Facebook', 'tiktok': 'TikTok', 'threads': 'Threads'}
+
+
+def data_date(today):
+    """Last date LF shows: today-1 after 6 PM IST (the job runs at 8:30 PM), else today-2. ETL_DATA_DATE overrides."""
+    if os.environ.get('ETL_DATA_DATE'):
+        return date.fromisoformat(os.environ['ETL_DATA_DATE'])
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    return today - timedelta(days=1 if ist.hour >= 18 else 2)
+
+
+def stopped_items(verdicts_path):
+    """Posts stopped rows from tonight's collection check, as plan items with a ui block (check posts_stopped)."""
+    path = os.environ.get('COLLECTION_JSON') or os.path.join(os.path.dirname(os.path.abspath(verdicts_path)), 'collection_check.json')
+    if not os.path.exists(path):
+        return [], 'collection_check.json not found, so no Posts stopped items tonight'
+    rows = json.load(open(path, encoding='utf-8')).get('rows', [])
+    out = []
+    for r in rows:
+        if r.get('status') != 'posts_stopped' or r.get('channel') not in STOPPED_CHANNELS or not r.get('last_post'):
+            continue
+        ch = r['channel']
+        out.append({
+            'title': f"{CHANNEL_NAME[ch]} posts stopped: {r.get('brand')}, last post in LF {r['last_post']}",
+            'detail': r.get('reason') or '',
+            'verdict': 'Posts stopped',
+            'nights': r.get('nights') or 1,
+            'posts_30d': float(r.get('posts_30d') or 0),
+            'ui': {'check': 'posts_stopped', 'channel': CHANNEL_NAME[ch], 'channel_key': ch,
+                   'account': r.get('account_name') or r.get('account'), 'account_id': r.get('account_id'),
+                   'brand': r.get('brand'), 'brand_id': r.get('brand_id'), 'last_post': r['last_post'],
+                   'days_since_post': r.get('days_since_post'), 'posts_30d': r.get('posts_30d'),
+                   'profile': r.get('author_link') or ''},
+        })
+    out = [i for i in out if i['ui']['account_id']]
+    out.sort(key=lambda i: -i['posts_30d'])  # busiest brand first: a stop there is the least likely to be a quiet brand
+    return out, None
+
+
+def stopped_md(cid, build, n_item, item, today):
+    ui = item['ui']
+    last = date.fromisoformat(ui['last_post'])
+    dd = data_date(today)
+    profile = ui.get('profile')
+    open_step = (f"Open the native profile {profile} in a new tab, logged out."
+                 if profile else
+                 "Open any post of this brand from the grid in step 4 (click the post image), then click the account "
+                 "name on the platform to reach the profile. Logged out.")
+    return f"""# {cid} - ETL native check: {ui['channel']} {ui['brand']} posts stopped, last post in LF {ui['last_post']}
+
+- **Source:** collection check of after-ETL build #{build} (Jenkins job qa-after-etl-tests)
+- **Type:** Data Test, READ-ONLY (docs/PROMPT.md DATA TEST SETS rules apply: never create, save or edit anything)
+- **ETL finding:** {plain(item.get('title'))}
+- **ETL note:** {plain(item.get('detail'))}
+- **Brand posts per 30 days (LF):** {ui.get('posts_30d')}, days since last post: {ui.get('days_since_post')}
+- **LF data date tonight:** {dd.isoformat()} (the UI shows posts up to this date; later posts are not in LF yet)
+
+## Preconditions
+- Log in on DEV with config/.env (docs/env.md).
+- Switch account to "{ui['account']}" (account_id {ui['account_id']}) with skills/switch-account/SKILL.md.
+  Verify the URL shows account_id={ui['account_id']}. Accounts own brand permissions: never use another account.
+
+## Steps
+1. Hover Brand in the top nav and click Content.
+2. Pick brand "{ui['brand']}" from the brand typeahead Results (Rule 1). Verify the URL shows brand_id={ui['brand_id']}.
+3. Set the absolute date range {(dd - timedelta(days=30)).isoformat()} to {dd.isoformat()} (skill brand-content-native-post-check step 2).
+4. Enable the {ui['channel']} channel only (`.channel-ghost.{ui['channel_key']}`) and click Apply. Sort by date, newest first
+   (Table View if needed; skill brand-content-table-view). Record the newest post date in LF. Screenshot it.
+5. {open_step}
+6. Read the dates of the 3 newest posts on the profile. Skip pinned posts (pin icon or "Pinned" label: they can be old).
+   Open a post if the grid shows no date. Record the newest date. Screenshot the profile.
+   If a login wall, captcha or "content unavailable" blocks the profile, stop: the call is `Needs human`.
+
+## Assertions
+- A1 (step 2): account_id={ui['account_id']} and brand_id={ui['brand_id']} in the URL.
+- A2 (step 4): newest post date in LF for {ui['channel']} (expected about {ui['last_post']}).
+- A3 (step 6): newest native post date (not pinned), or why it could not be read.
+
+## How to decide
+Use the newest LF date from step 4 (call it L) and the newest native date from step 6 (call it N). Data date D = {dd.isoformat()}.
+Treat N up to 1 day after L as the same day (time zones: LF uses PST).
+- N is on or before L + 1 day: `Not an issue`, brand quiet (the brand stopped posting). Verdict PASS. Note: "brand quiet".
+- N is after L + 1 day AND on or before D: `Bug`, LF is missing posts that are live on the platform. Verdict FAIL.
+  Note the native post date and link.
+- N is after D only (every post newer than L is after {dd.isoformat()}): `Not an issue`, late data (LF has not reached that date). Verdict PASS. Note: "late data".
+- Profile not readable: `Needs human`. Verdict BLOCKED.
+
+## Report: three REQUIRED lines, exact format
+```
+Verdict: PASS | FAIL | BLOCKED
+ETL_UI_CALL=Bug | Not an issue | Needs human
+ETL_UI_VALUES=ui:<newest LF post date YYYY-MM-DD>;platform:<newest native post date YYYY-MM-DD or not read>;note:<brand quiet | late data | LF missing posts since YYYY-MM-DD | why not read>
+```
+The `Verdict:` line must be the first line in the report that contains "Verdict:", "Result:" or "Status:".
+
+## Open linked bugs (as of {today.isoformat()})
+None. Generated ETL native check, not a Jira case. Known open bugs are already left out by the collection check.
+
+## Notes
+- Item {n_item} of build {build}. Never log in to the social platform; read only what a logged-out visitor sees.
+- Skills: switch-account, brand-content-native-post-check, brand-content-table-view, tiktok-native-vs-ui-check (TikTok).
+"""
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -190,11 +300,21 @@ def main():
             f.write(case_md(cid, build, n, item, today))
         ids.append(cid)
         plan.append({'id': cid, 'title': item.get('title'), 'verdict': item.get('verdict'), 'ui': item['ui']})
+    # Posts stopped items from the collection check: their own cap, so they never push out a RED/CHECK item
+    stopped, stopped_note = stopped_items(sys.argv[1])
+    stopped_limit = int(os.environ.get('STOPPED_LIMIT') or 4)
+    for k, item in enumerate(stopped[:stopped_limit], len(ids) + 1):
+        cid = f'ETL-{build}-{k}'
+        with open(f'cases/{cid}.md', 'w', encoding='utf-8') as f:
+            f.write(stopped_md(cid, build, k, item, today))
+        ids.append(cid)
+        plan.append({'id': cid, 'title': item.get('title'), 'verdict': item.get('verdict'), 'ui': item['ui']})
     with open('batches/etl-ui.txt', 'w', encoding='utf-8') as f:
         f.write('# generated by bin/etl-ui-cases.py\n' + ''.join(i + '\n' for i in ids))
     with open('batches/etl-ui-plan.json', 'w', encoding='utf-8') as f:
         json.dump({'build': build, 'date': data.get('date'), 'total_items': len(data.get('items', [])),
                    'checkable': len(items), 'limit': limit, 'cases': plan,
+                   'stopped_total': len(stopped), 'stopped_limit': stopped_limit, 'stopped_note': stopped_note,
                    'skipped_unreadable': [{'title': i.get('title'), 'ui': i['ui']} for i in unreadable],
                    'skipped_no_post': [{'title': i.get('title'), 'ui': i['ui']} for i in no_post]}, f, indent=2)
     print(' '.join(ids))
