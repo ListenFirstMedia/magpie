@@ -22,6 +22,7 @@ properties([
   parameters([
     string(name: 'AFTER_BUILD', defaultValue: '', description: 'qa-after-etl-tests build number. Empty = last completed build.'),
     string(name: 'MAX_ITEMS', defaultValue: '3', description: 'Max items to check in the UI (each is one Claude session, about $1.50-2).'),
+    string(name: 'STOPPED_LIMIT', defaultValue: '3', description: 'Max Posts stopped items (collection check) to check on the native profile. Same cost per item.'),
     string(name: 'BRANCH', defaultValue: 'feature/etl-ui-verify', description: 'magpie branch.'),
     string(name: 'CASE_TIMEOUT', defaultValue: '900', description: 'Per-item hard cap (seconds).'),
     choice(name: 'CLAUDE_MODEL', choices: ['claude-sonnet-5-5', 'opus', 'haiku'], description: 'Model for the UI checks.'),
@@ -48,7 +49,7 @@ node('qasandbox') {
       echo "After build: ${pick ?: 'last completed'}"
       while (true) {
         sh 'rm -rf etl_in'
-        copyArtifacts projectName: AFTER_JOB, selector: sel, filter: 'etl/reports/**/verdicts.json',
+        copyArtifacts projectName: AFTER_JOB, selector: sel, filter: 'etl/reports/**/verdicts.json, etl/reports/**/collection_check.json',
                       target: 'etl_in', flatten: true, optional: true
         if (!fileExists('etl_in/verdicts.json')) {
           skip = "no verdicts.json in ${AFTER_JOB} (old build, or the after job failed before notify)"
@@ -74,7 +75,8 @@ node('qasandbox') {
     }
 
     stage('Make cases') {
-      def ids = sh(script: "python3 bin/etl-ui-cases.py etl_in/verdicts.json ${params.MAX_ITEMS}", returnStdout: true).trim()
+      // collection_check.json (copied next to verdicts.json) adds the Posts stopped native profile checks
+      def ids = sh(script: "STOPPED_LIMIT=${params.STOPPED_LIMIT} python3 bin/etl-ui-cases.py etl_in/verdicts.json ${params.MAX_ITEMS}", returnStdout: true).trim()
       echo "UI cases: ${ids ?: 'none'}"
       if (!ids) {
         slack = sh(script: 'python3 bin/etl-ui-summary.py .', returnStdout: true).trim()
@@ -109,7 +111,7 @@ node('qasandbox') {
   } finally {
     stage('Publish') {
       archiveArtifacts allowEmptyArchive: true,
-        artifacts: 'results/**/ETL-*.md, results/**/*.png, results/**/summary.json, cases/ETL-*.md, batches/etl-ui*, etl_in/verdicts.json'
+        artifacts: 'results/**/ETL-*.md, results/**/*.png, results/**/summary.json, cases/ETL-*.md, batches/etl-ui*, etl_in/verdicts.json, etl_in/collection_check.json'
     }
     stage('Notify') {
       if (slack) {
