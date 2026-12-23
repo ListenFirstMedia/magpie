@@ -186,6 +186,8 @@ def stopped_items(verdicts_path):
     for r in rows:
         if r.get('status') != 'posts_stopped' or r.get('channel') not in STOPPED_CHANNELS or not r.get('last_post'):
             continue
+        if r.get('known'):  # open bug in known_issues.yml (collection check batch 61): no browser session needed
+            continue
         ch = r['channel']
         out.append({
             'title': f"{CHANNEL_NAME[ch]} posts stopped: {r.get('brand')}, last post in LF {r['last_post']}",
