@@ -249,9 +249,9 @@ def stopped_md(cid, build, n_item, item, today):
 Use the newest LF date from step 4 (call it L) and the newest native date from step 6 (call it N). Data date D = {dd.isoformat()}.
 Treat N up to 1 day after L as the same day (time zones: LF uses PST).
 - N is on or before L + 1 day: `Not an issue`, brand quiet (the brand stopped posting). Verdict PASS. Note: "brand quiet".
-- N is after L + 1 day AND on or before D: `Bug`, LF is missing posts that are live on the platform. Verdict FAIL.
+- A native post (not pinned) dated after L + 1 day AND before D: `Bug`, LF is missing posts that are live on the platform. Verdict FAIL.
   Note the native post date and link.
-- N is after D only (every post newer than L is after {dd.isoformat()}): `Not an issue`, late data (LF has not reached that date). Verdict PASS. Note: "late data".
+- Every native post newer than L + 1 day is on or after D ({dd.isoformat()}): `Not an issue`, late data (posts on the data date can still be arriving). Verdict PASS. Note: "late data".
 - Profile not readable: `Needs human`. Verdict BLOCKED.
 
 ## Report: three REQUIRED lines, exact format
