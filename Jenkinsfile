@@ -82,10 +82,10 @@ properties([
     string(name: 'BATCH_SIZE', defaultValue: '5', description: 'Cases per checkpoint.'),
     // Token economy: runs bill the shared Claude weekly usage limit. Default is sonnet (user call
     // 2026-08-26: an opus set burns ~10% of the weekly Max-20x limit — 3 sets/night at opus
-    // exhausts the week by Tuesday). Sonnet 5 is near-opus on scaffolded agentic work and
+    // exhausts the week by Tuesday). Sonnet 5.6 is near-opus on scaffolded agentic work and
     // ~1.7x cheaper per token (the old "~5x" ratio predates Opus 5 pricing). Pick opus here for
     // targeted quality reruns. Model is pinned either way so the node default can't silently decide.
-    choice(name: 'CLAUDE_MODEL', choices: ['claude-sonnet-5-5', 'opus', 'haiku'],
+    choice(name: 'CLAUDE_MODEL', choices: ['claude-sonnet-5-6', 'opus', 'haiku'],
            description: 'Model for the per-case claude sessions (pinned so the node default cannot silently pick a different model). Default sonnet (~1.7x cheaper vs opus against the weekly limit); pick opus for targeted quality reruns.'),
     choice(name: 'CLAUDE_EFFORT', choices: ['medium', 'high', 'low'],
            description: 'Reasoning effort per case. medium cuts thinking-token spend; high only for targeted reruns.'),
