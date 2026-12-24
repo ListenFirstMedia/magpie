@@ -94,7 +94,7 @@ def main():
             + (f" · {len(unread)} skipped (platform number cannot be read)" if unread else '')
             + (f" · {len(no_post)} skipped (Brand Insights day check, no post to open)" if no_post else '') + '\n')
     s_total = plan.get('stopped_total', 0)
-    if s_total or plan.get('stopped_note'):
+    if 'stopped_total' in plan:  # always shown, so 0 means checked and nothing stopped (not "did not run")
         out += (f"Posts stopped (collection check, Instagram/Facebook/TikTok/Threads): *{n_stop} checked on the native profile*"
                 + (f" · {s_total - n_stop} over tonight's limit of {plan.get('stopped_limit')}" if s_total > n_stop else '')
                 + (f" · _{plan['stopped_note']}_" if plan.get('stopped_note') else '') + '\n')
