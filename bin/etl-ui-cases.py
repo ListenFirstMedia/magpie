@@ -80,8 +80,16 @@ DATASETS = {
 }
 
 
+# A case can test several metrics; pick its data set only when the metric is the one that lives there.
+# Build 1611: UCLA (127756) video_views_organic came with case 30901, the session opened "Completed Video Views"
+# and read Organic Completed Views (47) instead of organic video views (937 -> 620).
+DATASET_NEEDS = {'30900': 'reaction', '30901': 'complet'}
+
+
 def dataset(ui):
-    return next((DATASETS[c] for c in (ui.get('cases') or []) if c in DATASETS), None)
+    key = (ui.get('metric_key') or '').lower()
+    return next((DATASETS[c] for c in (ui.get('cases') or [])
+                 if c in DATASETS and DATASET_NEEDS.get(c, '') in key), None)
 
 
 AUTH_RE = re.compile(r'post_insight|authorized|paid|impressions|reach|saves|watch_time|plays', re.I)
@@ -164,7 +172,10 @@ None. Generated ETL UI check, not a Jira case.
 
 # Posts stopped (collection check): channels with no free public feed. YouTube and Pinterest are answered in
 # the collection check itself (bin/native_check.rb); X blocks logged-out reads, so it stays manual.
-STOPPED_CHANNELS = ('instagram', 'facebook', 'tiktok', 'threads')
+# Facebook and Instagram show a login wall to a logged-out browser (build 1611: both native checks ended as
+# Needs human), so they are listed for a person with the profile link instead of spending a session.
+STOPPED_CHANNELS = ('tiktok', 'threads')
+BY_HAND_CHANNELS = ('instagram', 'facebook')
 CHANNEL_NAME = {'instagram': 'Instagram', 'facebook': 'Facebook', 'tiktok': 'TikTok', 'threads': 'Threads'}
 
 
@@ -184,7 +195,7 @@ def stopped_items(verdicts_path):
     rows = json.load(open(path, encoding='utf-8')).get('rows', [])
     out = []
     for r in rows:
-        if r.get('status') != 'posts_stopped' or r.get('channel') not in STOPPED_CHANNELS or not r.get('last_post'):
+        if r.get('status') != 'posts_stopped' or r.get('channel') not in STOPPED_CHANNELS + BY_HAND_CHANNELS or not r.get('last_post'):
             continue
         if r.get('known'):  # open bug in known_issues.yml (collection check batch 61): no browser session needed
             continue
@@ -305,6 +316,8 @@ def main():
     # Posts stopped items from the collection check: their own cap, so they never push out a RED/CHECK item
     stopped, stopped_note = stopped_items(sys.argv[1])
     stopped_limit = int(os.environ.get('STOPPED_LIMIT') or 4)
+    by_hand = [i for i in stopped if i['ui']['channel_key'] in BY_HAND_CHANNELS]
+    stopped = [i for i in stopped if i['ui']['channel_key'] not in BY_HAND_CHANNELS]
     for k, item in enumerate(stopped[:stopped_limit], len(ids) + 1):
         cid = f'ETL-{build}-{k}'
         with open(f'cases/{cid}.md', 'w', encoding='utf-8') as f:
@@ -317,6 +330,7 @@ def main():
         json.dump({'build': build, 'date': data.get('date'), 'total_items': len(data.get('items', [])),
                    'checkable': len(items), 'limit': limit, 'cases': plan,
                    'stopped_total': len(stopped), 'stopped_limit': stopped_limit, 'stopped_note': stopped_note,
+                   'stopped_by_hand': [{'title': i['title'], 'ui': i['ui']} for i in by_hand],
                    'skipped_unreadable': [{'title': i.get('title'), 'ui': i['ui']} for i in unreadable],
                    'skipped_no_post': [{'title': i.get('title'), 'ui': i['ui']} for i in no_post]}, f, indent=2)
     print(' '.join(ids))

@@ -95,7 +95,7 @@ def main():
             + (f" · {len(no_post)} skipped (Brand Insights day check, no post to open)" if no_post else '') + '\n')
     s_total = plan.get('stopped_total', 0)
     if 'stopped_total' in plan:  # always shown, so 0 means checked and nothing stopped (not "did not run")
-        out += (f"Posts stopped (collection check, Instagram/Facebook/TikTok/Threads): *{n_stop} checked on the native profile*"
+        out += (f"Posts stopped (collection check, TikTok/Threads): *{n_stop} checked on the native profile*"
                 + (f" · {s_total - n_stop} over tonight's limit of {plan.get('stopped_limit')}" if s_total > n_stop else '')
                 + (f" · _{plan['stopped_note']}_" if plan.get('stopped_note') else '') + '\n')
     if not plan['cases']:
@@ -103,6 +103,14 @@ def main():
     else:
         out += '  ·  '.join(f'{ICON[c]} {c} {count[c]}' for c in CALLS) + '\n\n'
         out += '\n'.join(f'{i}. {r[1]}' for i, r in enumerate(rows, 1)) + '\n'
+    hand = plan.get('stopped_by_hand', [])
+    if hand:
+        out += '\n*Posts stopped on Facebook/Instagram: check by hand* (logged-out browser gets a login wall)\n'
+        for h in hand:
+            u = h['ui']
+            prof = f" · <{u['profile']}|open profile>" if u.get('profile') else ''
+            out += (f"- {u['channel']} · {u['brand']} ({u['brand_id']}) · account {u['account']} ({u['account_id']}) · "
+                    f"last LF post {u['last_post']}{prof}\n")
     if unread or no_post:
         out += '\n_Not checked in the browser: see the RED/CHECK items in the after-ETL post above._\n'
     out += ('\n_Bug = UI and platform confirm the ETL problem · Not an issue = platform agrees with the new number · '
